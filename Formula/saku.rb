@@ -2,7 +2,7 @@ class Saku < Formula
   desc "Local encrypted password manager with a web UI"
   homepage "https://github.com/haiigas/homebrew-saku"
   url "https://github.com/haiigas/homebrew-saku/archive/refs/tags/v0.1.13.tar.gz"
-  sha256 "0aa4ddfd58e8c5cf1a6f6c33374fb66e68adfa22ae47e4af07f178edb3928591"
+  sha256 "43e646b82e8d72626a193d8cf5fa8ece97b81ca444c1486d2f0cad820142c37d"
   license "MIT"
 
   depends_on "go" => :build
