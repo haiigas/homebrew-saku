@@ -66,3 +66,12 @@ input[type=checkbox] { accent-color: #171717 }
 .item .a.on { opacity: 1 }
 .bar { position: sticky; top: -12px; z-index: 2; display: grid; gap: 6px; margin: -12px -12px 0; padding: 12px 12px 8px; background: #fff; border-bottom: 1px dashed #d4d4d4 }
 .here { gap: 10px } .list:empty { display: none }
+.item { cursor: pointer }
+.dh { display: flex; align-items: center; gap: 6px } .dh .dt { flex: 1; min-width: 0 }
+.dh .n { font-weight: 600; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.dh button { flex: none }
+.dr { display: grid; gap: 2px } .dl { color: #737373; font-size: 12px }
+.dv { display: flex; align-items: center; gap: 4px; min-height: 28px }
+.dv .v { flex: 1; min-width: 0; word-break: break-word; white-space: pre-wrap }
+.dv button.icon { height: 28px; width: 28px }
+.big { font-size: 18px; letter-spacing: .05em }

@@ -13,14 +13,16 @@ const ic = (name, size = 16) => {
   return s
 }
 const btn = (text, o = {}, icon) => h('button', { type: 'button', ...o }, ...(icon ? [ic(icon)] : []), text)
-const show = (...n) => app.replaceChildren(...n)
+let timers = [] // intervals of the visible view
+let next = [] // intervals created while building the next view
+const show = (...n) => { timers.forEach(clearInterval); timers = next; next = []; app.replaceChildren(...n) }
 
 let base = DEFAULT
 let token = ''
 let items = []
 let st = {}
 let tab = 'all'
-let view = { tab: 'all', q: '', type: '', tag: '' } // restored when the popup reopens
+let view = { tab: 'all', q: '', type: '', tag: '', item: '' } // restored when the popup reopens
 const saveView = () => { if (tab) view.tab = tab; chrome.storage.session.set({ view }) }
 
 async function call(method, path, body) {
@@ -163,7 +165,8 @@ function row(it, status, here) {
     const now = here || !it.site // matches this page, or has no website to open
     a.append(h('button', { className: 'primary', textContent: here ? 'Autofill' : now ? 'Fill' : 'Open & Fill', onclick: () => (now ? fillHere : openFill)(it.id, status) }), kebab(it, status))
   }
-  return h('div', { className: 'item' },
+  const open = (ev) => { if (!ev.target.closest('.a')) detailView(it.id).catch(failed) }
+  return h('div', { className: 'item', tabIndex: 0, onclick: open, onkeydown: (ev) => { if (ev.key === 'Enter' && ev.target === ev.currentTarget) open(ev) } },
     h('div', { className: 't' }, ic(TYPE_ICON[it.type] || 'key-round')),
     h('div', { className: 'n', textContent: it.name }),
     h('div', { className: 's', textContent: it.sub || '' }), a)
@@ -179,6 +182,7 @@ function renderNav() {
 
 function go(k) {
   tab = k
+  view.item = ''
   saveView()
   renderNav()
   return { fav: listView, all: listView, gen: genView, set: settingsView }[k]().catch(failed)
@@ -221,7 +225,141 @@ async function listView() {
 
 async function loadItems() { items = await call('GET', '/items') }
 
-// ---- add ----
+// ---- detail ----
+const hrefOf = (v) => { const x = /^[a-z][a-z0-9+.-]*:\/\//i.test(v.trim()) ? v.trim() : 'http://' + v.trim(); return /^https?:\/\//i.test(x) ? x : '' }
+const spaced = (c) => (c.length === 6 ? `${c.slice(0, 3)} ${c.slice(3)}` : c.length === 8 ? `${c.slice(0, 4)} ${c.slice(4)}` : c)
+const iconBtn = (icon, title, onclick) => btn('', { className: 'icon', title, 'aria-label': title, onclick }, icon)
+
+function drow(label, value, ...actions) {
+  return h('div', { className: 'dr' }, label ? h('div', { className: 'dl' }, label) : null, h('div', { className: 'dv' }, value, ...actions))
+}
+const copier = (v, label, status) => iconBtn('copy', 'Copy ' + label, async () => { await navigator.clipboard.writeText(v); say(status, true, `${label} copied.`) })
+
+function secretRow(label, v, status) {
+  const val = h('span', { className: 'v mono', textContent: '••••••••' })
+  let shown = false
+  const eye = iconBtn('eye', 'Show / hide', () => {
+    shown = !shown
+    val.textContent = shown ? v : '••••••••'
+    eye.replaceChildren(ic(shown ? 'eye-off' : 'eye'))
+  })
+  return drow(label, val, eye, copier(v, label, status))
+}
+
+// shows 000 000 until the first code arrives, then counts down and refreshes itself
+function totpRow(label, secret, status) {
+  const code = h('span', { className: 'v mono big', textContent: '000 000' })
+  const left = h('span', { className: 'muted', textContent: '0s' })
+  let cur = '', rem = 0, busy = false
+  const load = async () => {
+    if (busy) return
+    busy = true
+    try {
+      const r = await call('POST', '/totp', { Secret: secret })
+      cur = r.code; rem = r.remaining
+      code.textContent = spaced(cur)
+      code.classList.remove('err')
+    } catch (x) {
+      if (x.status === 401) return failed(x)
+      code.textContent = 'Invalid 2FA key'
+      code.classList.add('err')
+    } finally { busy = false }
+  }
+  load()
+  next.push(setInterval(() => {
+    if (!cur) return
+    rem -= 1
+    left.textContent = Math.max(rem, 0) + 's'
+    left.style.color = rem <= 5 ? '#dc2626' : ''
+    if (rem <= 0) load()
+  }, 1000))
+  const c = iconBtn('copy', 'Copy 2FA code', async () => { if (cur) { await navigator.clipboard.writeText(cur); say(status, true, '2FA code copied.') } })
+  return drow(label, code, left, c)
+}
+
+async function detailView(id) {
+  const it = await call('GET', '/items/' + id)
+  view.item = id
+  saveView()
+  const d = it.data || {}
+  const status = h('p', { role: 'status' })
+
+  const star = iconBtn('star', it.favorite ? 'Unfavorite' : 'Favorite', async () => {
+    try {
+      await call('POST', `/items/${id}/favorite`, { favorite: !it.favorite })
+      it.favorite = !it.favorite
+      paint()
+      await loadItems()
+    } catch (x) { say(status, false, x.message) }
+  })
+  const paint = () => {
+    const svg = star.querySelector('svg')
+    svg.style.fill = it.favorite ? '#fbbf24' : 'none'
+    svg.style.color = it.favorite ? '#d97706' : ''
+    star.title = star.ariaLabel = it.favorite ? 'Unfavorite' : 'Favorite'
+  }
+  paint()
+  let armed = false
+  const del = iconBtn('trash', 'Delete', async () => {
+    if (!armed) {
+      armed = true
+      del.className = 'danger'
+      del.replaceChildren(ic('trash'), 'Confirm')
+      setTimeout(() => { armed = false; del.className = 'icon'; del.replaceChildren(ic('trash')) }, 4000)
+      return
+    }
+    try { await call('DELETE', '/items/' + id); await loadItems(); await go(view.tab || 'all') } catch (x) { say(status, false, x.message) }
+  })
+
+  const head = h('div', { className: 'dh' },
+    iconBtn('arrow-left', 'Back', () => go(view.tab || 'all')),
+    h('div', { className: 'dt' }, h('div', { className: 'n', textContent: it.name }), h('div', { className: 'muted', textContent: SCHEMA[it.type]?.label || it.type })),
+    btn('Edit', { onclick: () => formView(it).catch(failed) }), star, del)
+
+  const groups = []
+  let cur = '', shown = null
+  const emit = (node) => {
+    if (cur !== shown || !groups.length) { groups.push({ title: cur, nodes: [] }); shown = cur }
+    groups[groups.length - 1].nodes.push(node)
+  }
+  for (const [key, label, kind, section] of SCHEMA[it.type]?.fields || []) {
+    if (section) cur = section
+    const v = d[key]
+    const lab = label === cur ? '' : label
+    if (kind === 'urls') {
+      for (const u of (v || []).filter((x) => x && x.trim())) {
+        const go_ = hrefOf(u)
+        emit(drow('', h('span', { className: 'v', textContent: u }), ...(go_ ? [iconBtn('external-link', 'Open', () => chrome.tabs.create({ url: go_ }))] : []), copier(u, 'URL', status)))
+      }
+    } else if (kind === 'custom') {
+      for (const c of v || []) {
+        if (!c.label && !c.value) continue
+        const l = c.label || 'Field'
+        emit(c.type === 'password' ? secretRow(l, c.value, status) : c.type === 'totp' ? totpRow(l, c.value, status)
+          : drow(l, h('span', { className: 'v', textContent: c.value }), copier(c.value, l, status)))
+      }
+    } else if (typeof v === 'string' && v) {
+      if (kind === 'secret') emit(secretRow(label, v, status))
+      else if (kind === 'totp') emit(totpRow('2FA Authentication', v, status))
+      else if (kind === 'area') emit(drow(lab, h('span', { className: 'v', textContent: v })))
+      else emit(drow(label, h('span', { className: 'v', textContent: v }), ...(kind === 'link' && hrefOf(v) ? [iconBtn('external-link', 'Open', () => chrome.tabs.create({ url: hrefOf(v) }))] : []), copier(v, label, status)))
+    }
+  }
+
+  const acts = []
+  if (it.type === 'login') {
+    const hasUrl = (d.urls || []).some((u) => u && u.trim())
+    if (hasUrl) acts.push(btn('Open & Fill', { className: 'primary', onclick: () => openFill(id, status) }))
+    acts.push(btn('Fill this page', { className: hasUrl ? '' : 'primary', onclick: () => fillHere(id, status) }))
+  }
+  show(head,
+    ...(it.tags?.length ? [h('div', { className: 'chips' }, ...it.tags.map((t) => h('span', { className: 'chip', style: 'padding-right:6px', textContent: t })))] : []),
+    ...(acts.length ? [h('div', { className: 'row' }, ...acts)] : []),
+    ...groups.map((g) => h('div', { className: 'sec' }, g.title ? h('h2', {}, g.title) : null, ...g.nodes)),
+    status)
+}
+
+// ---- add / edit ----
 // Same types and fields as ui/src/lib/schema.ts. kind: text | secret | totp | area | urls | custom | link
 const SCHEMA = {
   login: { label: 'Login', fields: [
@@ -270,33 +408,37 @@ function tagsInput(tags, suggestions) {
   return h('div', { style: 'display:grid;gap:6px' }, i, dl, chips)
 }
 
-async function addView() {
+async function formView(item) {
+  const editing = !!item
   tab = ''
   renderNav()
   const [t] = await chrome.tabs.query({ active: true, currentWindow: true })
   let u = ''
   try { const x = new URL(t.url); if (/^https?:$/.test(x.protocol)) u = x.origin } catch {}
-  let type = 'login'
+  let type = item?.type || 'login'
   let d = {}
-  const tags = []
-  const name = h('input', { maxLength: 200, value: u ? new URL(u).hostname : '' })
+  const tags = [...(item?.tags || [])]
+  const name = h('input', { maxLength: 200, value: editing ? item.name : u ? new URL(u).hostname : '' })
   const e = h('p', { className: 'err', role: 'alert' })
   const ne = h('p', { className: 'err' })
   const body = h('div', { style: 'display:grid;gap:10px' })
-  const sel = h('select', {}, ...Object.entries(SCHEMA).map(([k, v]) => h('option', { value: k }, v.label)))
+  const sel = h('select', { disabled: editing }, ...Object.entries(SCHEMA).map(([k, v]) => h('option', { value: k }, v.label)))
+  sel.value = type
 
   const build = () => {
     d = {}
     const groups = []
     for (const [key, label, kind, section, gen, ph] of SCHEMA[type].fields) {
       if (section || !groups.length) groups.push({ title: section, nodes: [] })
-      d[key] = kind === 'urls' ? (type === 'login' && u ? [u] : ['']) : kind === 'custom' ? [] : ''
+      d[key] = kind === 'urls' ? (type === 'login' && u && !editing ? [u] : ['']) : kind === 'custom' ? [] : ''
+      if (editing && item.data?.[key] != null) d[key] = structuredClone(item.data[key])
+      if (kind === 'urls' && !d[key].length) d[key] = ['']
       let input
       if (kind === 'secret') input = secretInput(() => d[key], (v) => (d[key] = v), gen)
-      else if (kind === 'area') input = h('textarea', { rows: key === 'notes' ? 4 : 2, oninput: (ev) => (d[key] = ev.target.value) })
+      else if (kind === 'area') input = h('textarea', { rows: key === 'notes' ? 4 : 2, value: d[key], oninput: (ev) => (d[key] = ev.target.value) })
       else if (kind === 'urls') input = urlsInput(key)
       else if (kind === 'custom') input = customInput(key)
-      else input = h('input', { autocomplete: 'off', placeholder: ph || (kind === 'totp' ? 'Base32 secret or otpauth:// URI' : ''), className: kind === 'totp' ? 'mono' : '', oninput: (ev) => (d[key] = ev.target.value) })
+      else input = h('input', { autocomplete: 'off', placeholder: ph || (kind === 'totp' ? 'Base32 secret or otpauth:// URI' : ''), className: kind === 'totp' ? 'mono' : '', value: d[key], oninput: (ev) => (d[key] = ev.target.value) })
       const hide = kind === 'urls' || kind === 'custom' || label === section
       groups[groups.length - 1].nodes.push(h('label', {}, h('span', { className: hide ? 'sr' : '' }, label), input))
     }
@@ -331,7 +473,7 @@ async function addView() {
     return box
   }
 
-  const host = name.value // prefilled from the tab; only meaningful for logins
+  const host = editing ? '' : name.value // prefilled from the tab; only meaningful for logins
   sel.onchange = () => {
     type = sel.value
     if (type !== 'login' && name.value === host) name.value = ''
@@ -345,7 +487,7 @@ async function addView() {
     field('Name', name), ne,
     field('Tags', tagsInput(tags, [...new Set(items.flatMap((i) => i.tags || []))]), false),
     body, e,
-    h('div', { className: 'row' }, btn('Cancel', { onclick: () => go('all') }), save))
+    h('div', { className: 'row' }, btn('Cancel', { onclick: () => (editing ? detailView(item.id) : go('all')).catch(failed) }), save))
   f.onsubmit = async (ev) => {
     ev.preventDefault()
     e.textContent = ne.textContent = ''
@@ -355,15 +497,17 @@ async function addView() {
     if (Array.isArray(data.fields)) data.fields = data.fields.filter((x) => x.label || x.value)
     save.disabled = true
     try {
-      await call('POST', '/items', { type, name: name.value.trim(), tags, favorite: false, data })
+      const body = { type, name: name.value.trim(), tags, favorite: editing ? item.favorite : false, data }
+      if (editing) await call('PUT', '/items/' + item.id, body)
+      else await call('POST', '/items', body)
       await loadItems()
-      go('all')
+      editing ? await detailView(item.id) : await go('all')
     } catch (x) { e.textContent = x.message; save.disabled = false }
   }
-  show(h('h2', {}, 'New item'), f)
+  show(h('h2', {}, editing ? 'Edit item' : 'New item'), f)
   name.focus()
 }
-$('#add').onclick = () => addView().catch(failed)
+$('#add').onclick = () => formView().catch(failed)
 $('#add').append(ic('plus'))
 
 // ---- generator ----
@@ -444,6 +588,7 @@ async function start() {
     Object.assign(view, (await chrome.storage.session.get('view')).view)
     tab = view.tab || 'all'
     renderNav()
+    if (view.item) { try { return await detailView(view.item) } catch (x) { if (x.status === 401) throw x; view.item = '' } }
     await go(tab)
   } catch (x) {
     if (x.status === 401) return authView()
