@@ -1,7 +1,7 @@
 class Saku < Formula
   desc "Local encrypted password manager with a web UI"
   homepage "https://github.com/haiigas/homebrew-saku"
-  url "https://github.com/haiigas/homebrew-saku/archive/refs/tags/v0.1.10.tar.gz"
+  url "https://github.com/haiigas/homebrew-saku/archive/refs/tags/v0.1.11.tar.gz"
   sha256 "2769adfaba1af591747e7cfd78d79d393e00a4240571c33a3ee07eddfa5a5e8b"
   license "MIT"
 
@@ -38,6 +38,6 @@ class Saku < Formula
   end
 
   test do
-    assert_match "saku 0.1.10", shell_output("#{bin}/saku --version")
+    assert_match "saku 0.1.11", shell_output("#{bin}/saku --version")
   end
 end

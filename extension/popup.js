@@ -346,15 +346,7 @@ async function detailView(id) {
     }
   }
 
-  const acts = []
-  if (it.type === 'login') {
-    const hasUrl = (d.urls || []).some((u) => u && u.trim())
-    if (hasUrl) acts.push(btn('Open & Fill', { className: 'primary', onclick: () => openFill(id, status) }))
-    acts.push(btn('Fill this page', { className: hasUrl ? '' : 'primary', onclick: () => fillHere(id, status) }))
-  }
   show(head,
-    ...(it.tags?.length ? [h('div', { className: 'chips' }, ...it.tags.map((t) => h('span', { className: 'chip', style: 'padding-right:6px', textContent: t })))] : []),
-    ...(acts.length ? [h('div', { className: 'row' }, ...acts)] : []),
     ...groups.map((g) => h('div', { className: 'sec' }, g.title ? h('h2', {}, g.title) : null, ...g.nodes)),
     status)
 }
