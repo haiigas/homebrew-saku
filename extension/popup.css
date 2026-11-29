@@ -75,3 +75,5 @@ input[type=checkbox] { accent-color: #171717 }
 .dv .v { flex: 1; min-width: 0; word-break: break-word; white-space: pre-wrap }
 .dv button.icon { height: 28px; width: 28px }
 .big { font-size: 18px; letter-spacing: .05em }
+.chip { border-width: 1px; border-style: solid }
+button.sug { height: 22px; padding: 0 6px; font-size: 12px; color: #525252 }

@@ -381,27 +381,45 @@ function secretInput(get, set, withGen) {
   return h('div', { className: 'row' }, ...kids)
 }
 
-function tagsInput(tags, suggestions) {
+// same colors as the web UI chips (tailwind 300 / 50 / 800)
+const TAG_COLORS = {
+  red: ['#fca5a5', '#fef2f2', '#991b1b'], orange: ['#fdba74', '#fff7ed', '#9a3412'], amber: ['#fcd34d', '#fffbeb', '#92400e'],
+  green: ['#86efac', '#f0fdf4', '#166534'], teal: ['#5eead4', '#f0fdfa', '#115e59'], blue: ['#93c5fd', '#eff6ff', '#1e40af'],
+  violet: ['#c4b5fd', '#f5f3ff', '#5b21b6'], pink: ['#f9a8d4', '#fdf2f8', '#9d174d'],
+}
+const chipStyle = (colors, t) => { const c = TAG_COLORS[colors[t.toLowerCase()]]; return c ? `border-color:${c[0]};background:${c[1]};color:${c[2]}` : '' }
+
+// selected tags (colored) above the input, up to 8 matching existing tags below it, like the web UI
+function tagsInput(tags, all, colors) {
   const chips = h('div', { className: 'chips' })
+  const sugs = h('div', { className: 'chips' })
   const i = h('input', { placeholder: 'Add tag, press Enter', maxLength: 40 })
-  i.setAttribute('list', 'tag-list') // .list is read-only
-  const dl = h('datalist', { id: 'tag-list' }, ...suggestions.map((t) => h('option', { value: t })))
-  const draw = () => chips.replaceChildren(...tags.map((t) => h('span', { className: 'chip' }, t,
-    h('button', { type: 'button', 'aria-label': 'Remove ' + t, onclick: () => { tags.splice(tags.indexOf(t), 1); draw() } }, ic('x', 12)))))
-  const commit = () => {
-    const t = i.value.trim().replace(/,$/, '').trim()
-    if (t && tags.length < 20 && !tags.some((x) => x.toLowerCase() === t.toLowerCase())) tags.push(t)
+  const has = (t) => tags.some((x) => x.toLowerCase() === t.toLowerCase())
+  const draw = () => {
+    chips.replaceChildren(...tags.map((t) => h('span', { className: 'chip', style: chipStyle(colors, t) }, t,
+      h('button', { type: 'button', 'aria-label': 'Remove ' + t, onclick: () => { tags.splice(tags.indexOf(t), 1); draw() } }, ic('x', 12)))))
+    const q = i.value.trim().toLowerCase()
+    sugs.replaceChildren(...all.filter((t) => !has(t) && t.toLowerCase().includes(q)).slice(0, 8)
+      .map((t) => h('button', { type: 'button', className: 'sug', textContent: '+ ' + t, onclick: () => add(t) })))
+    chips.hidden = !tags.length
+    sugs.hidden = !sugs.children.length
+  }
+  const add = (raw) => {
+    const t = raw.trim().replace(/,$/, '').trim()
+    if (t && tags.length < 20 && !has(t)) tags.push(t)
     i.value = ''
     draw()
   }
-  i.onkeydown = (ev) => { if (ev.key === 'Enter' || ev.key === ',') { ev.preventDefault(); commit() } else if (ev.key === 'Backspace' && !i.value && tags.length) { tags.pop(); draw() } }
-  i.onblur = commit
+  i.oninput = () => (i.value.endsWith(',') ? add(i.value) : draw())
+  i.onkeydown = (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); add(i.value) } else if (ev.key === 'Backspace' && !i.value && tags.length) { tags.pop(); draw() } }
+  i.onblur = () => i.value && add(i.value)
   draw()
-  return h('div', { style: 'display:grid;gap:6px' }, i, dl, chips)
+  return h('div', { style: 'display:grid;gap:6px' }, chips, i, sugs)
 }
 
 async function formView(item) {
   const editing = !!item
+  const colors = await call('GET', '/tags').catch(() => ({}))
   tab = ''
   renderNav()
   const [t] = await chrome.tabs.query({ active: true, currentWindow: true })
@@ -477,7 +495,7 @@ async function formView(item) {
   const f = h('form', {},
     field('Type', sel, false),
     field('Name', name), ne,
-    field('Tags', tagsInput(tags, [...new Set(items.flatMap((i) => i.tags || []))]), false),
+    field('Tags', tagsInput(tags, [...new Set(items.flatMap((i) => i.tags || []))].sort((a, b) => a.localeCompare(b)), colors), false),
     body, e,
     h('div', { className: 'row' }, btn('Cancel', { onclick: () => (editing ? detailView(item.id) : go('all')).catch(failed) }), save))
   f.onsubmit = async (ev) => {
