@@ -450,7 +450,7 @@ async function formView(item) {
       else if (kind === 'custom') input = customInput(key)
       else input = h('input', { autocomplete: 'off', placeholder: ph || (kind === 'totp' ? 'Base32 secret or otpauth:// URI' : ''), className: kind === 'totp' ? 'mono' : '', value: d[key], oninput: (ev) => (d[key] = ev.target.value) })
       const hide = kind === 'urls' || kind === 'custom' || label === section
-      groups[groups.length - 1].nodes.push(h('label', {}, h('span', { className: hide ? 'sr' : '' }, label), input))
+      groups[groups.length - 1].nodes.push(h(kind === 'urls' || kind === 'custom' ? 'div' : 'label', { className: 'lbl' }, h('span', { className: hide ? 'sr' : '' }, label), input)) // lists hold buttons: a label would click the first one
     }
     body.replaceChildren(...groups.map((g) => h('div', { className: 'sec' }, g.title ? h('h2', {}, g.title) : null, ...g.nodes)))
   }
@@ -495,7 +495,8 @@ async function formView(item) {
   const f = h('form', {},
     field('Type', sel, false),
     field('Name', name), ne,
-    field('Tags', tagsInput(tags, [...new Set(items.flatMap((i) => i.tags || []))].sort((a, b) => a.localeCompare(b)), colors), false),
+    // a div, not a label: a label forwards stray clicks to its first button (the first tag's X)
+    h('div', { className: 'lbl' }, h('span', {}, 'Tags'), tagsInput(tags, [...new Set(items.flatMap((i) => i.tags || []))].sort((a, b) => a.localeCompare(b)), colors)),
     body, e,
     h('div', { className: 'row' }, btn('Cancel', { onclick: () => (editing ? detailView(item.id) : go('all')).catch(failed) }), save))
   f.onsubmit = async (ev) => {
